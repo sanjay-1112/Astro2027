@@ -152,6 +152,7 @@ export function App() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         name: birth.name.trim() || 'Explorer',
+        dob: birth.dob,
         place: birth.place,
         lang,
         mode: 'chart-generated',
