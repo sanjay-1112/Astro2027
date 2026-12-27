@@ -35,10 +35,10 @@ export function App() {
 
   const [birth, setBirth] = useState<BirthInput>({
     name: '',
-    dob: '1998-05-15',
-    tob: '09:30',
+    dob: '',
+    tob: '',
     tobUnknown: false,
-    place: 'Mumbai, India',
+    place: '',
   });
 
   // Free Local LLM (Ollama) state
@@ -61,13 +61,12 @@ export function App() {
 
   useEffect(() => {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed.lang) setLang(parsed.lang);
-        if (parsed.birth) setBirth(parsed.birth);
-        if (typeof parsed.generated === 'boolean') setGenerated(parsed.generated);
+      // Only restore preferred language; never persist or prefill personal birth details
+      const savedLang = localStorage.getItem('nakshatra_2027_lang');
+      if (savedLang && ['en', 'hi', 'ta', 'te'].includes(savedLang)) {
+        setLang(savedLang as Language);
       }
+      localStorage.removeItem(STORAGE_KEY);
     } catch {
       // Ignore storage errors
     }
@@ -75,11 +74,11 @@ export function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ lang, birth, generated }));
+      localStorage.setItem('nakshatra_2027_lang', lang);
     } catch {
       // Ignore storage errors
     }
-  }, [lang, birth, generated]);
+  }, [lang]);
 
   const t = TRANSLATIONS[lang];
   const baseReport = useMemo(() => generateAstroReport(birth), [birth]);
@@ -141,6 +140,10 @@ export function App() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!birth.dob) {
+      alert('Please select your Date of Birth from the calendar.');
+      return;
+    }
     if (!birth.name.trim()) {
       setBirth((prev) => ({ ...prev, name: 'Cosmic Explorer' }));
     }

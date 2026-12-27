@@ -18,7 +18,8 @@ export const CalendarDatePicker: React.FC<Props> = ({ id, value, onChange }) => 
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const parsedParts = (value || '1998-05-15').split('-').map(Number);
+  const hasValue = Boolean(value && /^\d{4}-\d{2}-\d{2}$/.test(value));
+  const parsedParts = (hasValue ? value : '1998-05-15').split('-').map(Number);
   const selectedYear = parsedParts[0] || 1998;
   const selectedMonth = (parsedParts[1] || 5) - 1; // 0..11
   const selectedDay = parsedParts[2] || 15;
@@ -70,7 +71,9 @@ export const CalendarDatePicker: React.FC<Props> = ({ id, value, onChange }) => 
     setViewYear(y);
   };
 
-  const formattedDisplay = `${String(selectedDay).padStart(2, '0')} ${MONTH_NAMES[selectedMonth]} ${selectedYear}`;
+  const formattedDisplay = hasValue
+    ? `${String(selectedDay).padStart(2, '0')} ${MONTH_NAMES[selectedMonth]} ${selectedYear}`
+    : 'Select Date of Birth';
 
   return (
     <div ref={containerRef} style={{ position: 'relative' }}>
@@ -85,6 +88,7 @@ export const CalendarDatePicker: React.FC<Props> = ({ id, value, onChange }) => 
           justifyContent: 'space-between',
           cursor: 'pointer',
           textAlign: 'left',
+          color: hasValue ? '#f8fafc' : '#7080a0',
         }}
       >
         <span>{formattedDisplay}</span>
