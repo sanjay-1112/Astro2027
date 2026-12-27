@@ -1,9 +1,9 @@
 import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import Database from 'better-sqlite3';
 import nodemailer from 'nodemailer';
 import { GoogleGenAI } from '@google/genai';
 
@@ -16,21 +16,28 @@ const PORT = process.env.PORT || 3001;
 app.use(cors());
 app.use(express.json());
 
-// --- SQLite Usage Database ---
-const DB_PATH = path.join(__dirname, 'astro_usage.db');
-const db = new Database(DB_PATH);
-db.exec(`
-  CREATE TABLE IF NOT EXISTS usage_events (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    created_at TEXT NOT NULL,
-    date_ist TEXT NOT NULL,
-    name TEXT,
-    dob TEXT,
-    place TEXT,
-    lang TEXT,
-    mode TEXT
-  )
-`);
+// --- Persistent Usage Store (Zero-native-build JSON store) ---
+const STATS_FILE = path.join(__dirname, 'usage-log.json');
+
+function readEvents() {
+  try {
+    if (fs.existsSync(STATS_FILE)) {
+      const data = JSON.parse(fs.readFileSync(STATS_FILE, 'utf8'));
+      if (Array.isArray(data)) return data;
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+function writeEvents(events) {
+  try {
+    fs.writeFileSync(STATS_FILE, JSON.stringify(events.slice(0, 1000), null, 2));
+  } catch {
+    // ignore
+  }
+}
 
 function getIstDateString() {
   return new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
@@ -41,26 +48,30 @@ function getIstTimestampString() {
 }
 
 function getStatsSummary() {
+  const events = readEvents();
   const today = getIstDateString();
-  const totalRow = db.prepare('SELECT COUNT(*) as cnt FROM usage_events').get();
-  const todayRow = db.prepare('SELECT COUNT(*) as cnt FROM usage_events WHERE date_ist = ?').get(today);
-  const daily = db
-    .prepare('SELECT date_ist as date, COUNT(*) as count FROM usage_events GROUP BY date_ist ORDER BY date_ist DESC LIMIT 14')
-    .all();
-  const byLang = db
-    .prepare('SELECT lang, COUNT(*) as count FROM usage_events GROUP BY lang')
-    .all();
-  const recent = db
-    .prepare('SELECT id, created_at, date_ist, name, dob, place, lang, mode FROM usage_events ORDER BY id DESC LIMIT 50')
-    .all();
+  const todayCount = events.filter((e) => e.date_ist === today).length;
+
+  const dailyMap = {};
+  const byLanguage = {};
+  for (const ev of events) {
+    dailyMap[ev.date_ist] = (dailyMap[ev.date_ist] || 0) + 1;
+    const lk = ev.lang || 'en';
+    byLanguage[lk] = (byLanguage[lk] || 0) + 1;
+  }
+
+  const daily = Object.entries(dailyMap)
+    .sort((a, b) => b[0].localeCompare(a[0]))
+    .slice(0, 14)
+    .map(([date, count]) => ({ date, count }));
 
   return {
     todayDate: today,
-    todayCount: todayRow?.cnt || 0,
-    totalCount: totalRow?.cnt || 0,
+    todayCount,
+    totalCount: events.length,
     daily,
-    byLanguage: Object.fromEntries(byLang.map((r) => [r.lang || 'en', r.count])),
-    recent,
+    byLanguage,
+    recent: events.slice(0, 50),
   };
 }
 
@@ -123,17 +134,9 @@ function recordUsage(entry) {
     mode: String(entry.mode || 'built-in').slice(0, 30),
   };
 
-  db.prepare(
-    'INSERT INTO usage_events (created_at, date_ist, name, dob, place, lang, mode) VALUES (?, ?, ?, ?, ?, ?, ?)'
-  ).run(
-    cleanEntry.created_at,
-    cleanEntry.date_ist,
-    cleanEntry.name,
-    cleanEntry.dob,
-    cleanEntry.place,
-    cleanEntry.lang,
-    cleanEntry.mode
-  );
+  const events = readEvents();
+  events.unshift(cleanEntry);
+  writeEvents(events);
 
   const stats = getStatsSummary();
   sendUsageEmail(cleanEntry, stats);
